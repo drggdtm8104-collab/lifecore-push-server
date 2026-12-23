@@ -265,7 +265,10 @@ async function checkAndSendDueTasks(env, scheduledTime, send = sendToAll) {
       // tagにid+時刻を指定——プッシュサービス側の再送（同じ内容が複数回届く
       // ことがある）が起きても、端末側では「同じ通知の更新」として1件に
       // まとまり、何通も積み重なるのを防ぐ。
-      await send(env, `${task.name} の時間です`, sentKeyForTask);
+      // v3.267: タイムテーブルの「確認」から該当タスクへ飛ぶのと同じように、
+      // 通知自体をタップした時も対象のoccurrence(task.id)・日付へ直接ジャンプ
+      // できるよう、両方をペイロードに載せて渡す（sw.js側で使う）。
+      await send(env, `${task.name} の時間です`, sentKeyForTask, task.id, scheduleDate);
     }
   }
 
@@ -274,7 +277,7 @@ async function checkAndSendDueTasks(env, scheduledTime, send = sendToAll) {
   }
 }
 
-async function sendToAll(env, body, tag) {
+async function sendToAll(env, body, tag, occId, date) {
   const vapid = {
     subject: "mailto:" + env.CONTACT_EMAIL,
     publicKey: env.VAPID_PUBLIC_KEY,
@@ -297,7 +300,7 @@ async function sendToAll(env, body, tag) {
       // 形で発生を確認）。睡眠時間（7〜9時間程度）をまたいでも配信を
       // 保持できるよう12時間に設定し、端末が起きたタイミングで配信
       // されるようにする。
-      const payload = await buildPushPayload({ data: { title: "LifeCore", body, tag }, options: { urgency: "high", ttl: 60 * 60 * 12 } }, sub, vapid);
+      const payload = await buildPushPayload({ data: { title: "LifeCore", body, tag, occId: occId || null, date: date || null }, options: { urgency: "high", ttl: 60 * 60 * 12 } }, sub, vapid);
       const res = await fetch(sub.endpoint, payload);
       if (res.status === 404 || res.status === 410) {
         await env.SUBS.delete(key.name);
