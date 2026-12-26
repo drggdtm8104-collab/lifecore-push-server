@@ -4,6 +4,9 @@
 // - POST /unsubscribe   : 購読を解除する（同期していたタスクの一覧も一緒に消す）
 // - POST /today-digest  : 今日の「時間が決まっている・まだ終わっていないタスク」の
 //                         id・名前・時刻一覧を保存する（通知オン時のみクライアントから送られる）
+// - GET  /subscription-status : どこかの端末で購読がアクティブかどうかだけを返す
+//                         （v3.276〜。この端末自身がオフでも、他の端末がオンなら
+//                         今日のタスク編集を同期し続けるための判定に使う）
 // - POST /task-event    : タスクの完了・取り消しをMyQuest（別の自作アプリ）へ知らせる中継
 //                         （v3.167〜。MyQuestのアクセス合鍵はこのWorkerだけが持ち、
 //                         LifeCore本体のコードには一切置かない）
@@ -72,6 +75,17 @@ export default {
       const jstToday = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
       await env.SUBS.delete("sent:" + jstToday);   // 今日ぶんの送信済み記録も一緒に消す
       return new Response(JSON.stringify({ ok: true }), { headers: corsHeaders({ "content-type": "application/json" }) });
+    }
+
+    // v3.276: 「通知はスマホでオン、普段の編集は別のPCでしている」場合、
+    // PC側はpushSubStateが"off"のままなので、今までtoday-digestへの同期が
+    // 一切行われずPCでの編集がサーバーに反映されない不具合があった。
+    // クライアントは自分がオフでも、このエンドポイントで「どこかの端末で
+    // 購読がアクティブか」を確認し、アクティブなら同期を続ける。
+    if (url.pathname === "/subscription-status" && request.method === "GET") {
+      if (auth !== env.SHARED_SECRET) return new Response("unauthorized", { status: 401, headers: corsHeaders() });
+      const existing = await env.SUBS.list({ prefix: "sub:" });
+      return new Response(JSON.stringify({ active: existing.keys.length > 0 }), { headers: corsHeaders({ "content-type": "application/json" }) });
     }
 
     // v3.118 (Phase 4): 今日の「時間が決まっている・まだ終わっていない」タスクの
